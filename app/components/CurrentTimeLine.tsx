@@ -3,7 +3,7 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { getCurrentTimePosition } from '@/lib/time-utils';
 
 interface CurrentTimeLineProps {
@@ -16,16 +16,31 @@ export default function CurrentTimeLine({
   startTime = '08:30',
 }: CurrentTimeLineProps) {
   const [position, setPosition] = useState<number | null>(null);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     const updatePosition = () => {
-      setPosition(getCurrentTimePosition(startTime, pixelsPerMinute));
+      const newPosition = getCurrentTimePosition(startTime, pixelsPerMinute);
+      setPosition(newPosition);
     };
 
+    // Initial update
     updatePosition();
-    const interval = setInterval(updatePosition, 60000); // Update every minute
 
-    return () => clearInterval(interval);
+    // Clear any existing interval before creating a new one
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+    }
+
+    // Update every minute
+    intervalRef.current = setInterval(updatePosition, 60000);
+
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
   }, [pixelsPerMinute, startTime]);
 
   if (position === null) {
@@ -44,4 +59,8 @@ export default function CurrentTimeLine({
     </div>
   );
 }
+
+
+
+
 

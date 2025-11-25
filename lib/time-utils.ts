@@ -130,3 +130,7 @@ export function getCurrentTimePosition(
   return (currentMinutes - startMinutes) * pixelsPerMinute;
 }
 
+
+
+
+

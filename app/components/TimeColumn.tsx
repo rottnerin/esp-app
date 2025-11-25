@@ -33,3 +33,7 @@ export default function TimeColumn({ timeSlots, pixelsPerMinute }: TimeColumnPro
   );
 }
 
+
+
+
+

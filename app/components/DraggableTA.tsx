@@ -9,9 +9,10 @@ import { TeachingAssistant } from '@/lib/types';
 interface DraggableTAProps {
   ta: TeachingAssistant;
   isAssigned?: boolean;
+  scheduledTime?: string;
 }
 
-export default function DraggableTA({ ta, isAssigned = false }: DraggableTAProps) {
+export default function DraggableTA({ ta, isAssigned = false, scheduledTime }: DraggableTAProps) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: `ta-${ta.id}`,
     data: { type: 'ta', ta },
@@ -19,8 +20,8 @@ export default function DraggableTA({ ta, isAssigned = false }: DraggableTAProps
 
   const style = transform
     ? {
-        transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
-      }
+      transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
+    }
     : undefined;
 
   return (
@@ -41,11 +42,22 @@ export default function DraggableTA({ ta, isAssigned = false }: DraggableTAProps
         className="w-4 h-4 rounded-full flex-shrink-0"
         style={{ backgroundColor: ta.color }}
       />
-      <span className="text-sm font-medium text-slate-200">{ta.name}</span>
-      {!isAssigned && (
+      <div className="flex-1 flex items-center justify-between gap-2 min-w-0">
+        <span className="text-sm font-medium text-slate-200 truncate">{ta.name}</span>
+        {scheduledTime && (
+          <span className="text-xs font-medium text-teal-400 bg-teal-400/10 px-2 py-0.5 rounded-full whitespace-nowrap">
+            {scheduledTime}
+          </span>
+        )}
+      </div>
+      {!isAssigned && !scheduledTime && (
         <span className="text-xs text-slate-400 ml-auto">⋮⋮</span>
       )}
     </div>
   );
 }
+
+
+
+
 

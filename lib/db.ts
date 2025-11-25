@@ -7,20 +7,45 @@ import { Student, TeachingAssistant, Activity, Schedule, ScheduleWithDetails } f
 
 const dbPath = path.join(process.cwd(), 'data', 'esp-scheduling.db');
 
-let db: Database.Database | null = null;
+// Use global to persist database connection across hot reloads in development
+const globalForDb = globalThis as unknown as {
+  db: Database.Database | undefined;
+};
 
 export function getDb(): Database.Database {
-  if (!db) {
-    const fs = require('fs');
-    const dataDir = path.join(process.cwd(), 'data');
-    if (!fs.existsSync(dataDir)) {
-      fs.mkdirSync(dataDir, { recursive: true });
+  if (!globalForDb.db) {
+    try {
+      const fs = require('fs');
+      const dataDir = path.join(process.cwd(), 'data');
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+
+      globalForDb.db = new Database(dbPath);
+      globalForDb.db.pragma('journal_mode = WAL');
+
+      // Ensure database is properly closed on process exit
+      process.on('exit', () => {
+        if (globalForDb.db) {
+          globalForDb.db.close();
+        }
+      });
+
+      process.on('SIGINT', () => {
+        if (globalForDb.db) {
+          globalForDb.db.close();
+        }
+        process.exit(0);
+      });
+
+      initializeSchema(globalForDb.db);
+    } catch (error) {
+      console.error('Failed to initialize database:', error);
+      throw error;
     }
-    db = new Database(dbPath);
-    db.pragma('journal_mode = WAL');
-    initializeSchema(db);
   }
-  return db;
+
+  return globalForDb.db;
 }
 
 function initializeSchema(database: Database.Database): void {
@@ -67,7 +92,7 @@ function initializeSchema(database: Database.Database): void {
 
 function seedDatabase(database: Database.Database): void {
   const studentCount = database.prepare('SELECT COUNT(*) as count FROM students').get() as { count: number };
-  
+
   if (studentCount.count === 0) {
     const insertStudent = database.prepare('INSERT INTO students (name, emoji) VALUES (?, ?)');
     const students = [
@@ -85,7 +110,7 @@ function seedDatabase(database: Database.Database): void {
   }
 
   const taCount = database.prepare('SELECT COUNT(*) as count FROM teaching_assistants').get() as { count: number };
-  
+
   if (taCount.count === 0) {
     const insertTA = database.prepare('INSERT INTO teaching_assistants (name, color) VALUES (?, ?)');
     const tas = [
@@ -102,7 +127,7 @@ function seedDatabase(database: Database.Database): void {
   }
 
   const activityCount = database.prepare('SELECT COUNT(*) as count FROM activities').get() as { count: number };
-  
+
   if (activityCount.count === 0) {
     const insertActivity = database.prepare('INSERT INTO activities (name, location, duration_minutes) VALUES (?, ?, ?)');
     const activities = [
@@ -327,7 +352,7 @@ export function bulkCreateSchedules(schedules: Omit<Schedule, 'id'>[]): number {
     INSERT INTO schedules (student_id, ta_id, activity_id, start_time, end_time, date)
     VALUES (?, ?, ?, ?, ?, ?)
   `);
-  
+
   const insertMany = db.transaction((items: Omit<Schedule, 'id'>[]) => {
     let count = 0;
     for (const item of items) {
@@ -336,7 +361,7 @@ export function bulkCreateSchedules(schedules: Omit<Schedule, 'id'>[]): number {
     }
     return count;
   });
-  
+
   return insertMany(schedules);
 }
 
@@ -397,5 +422,89 @@ export function getUnassignedSchedulesByDate(date: string): ScheduleWithDetails[
     WHERE s.ta_id IS NULL AND s.date = ?
     ORDER BY s.start_time, st.name
   `).all(date) as ScheduleWithDetails[];
+}
+
+// Seed fake schedule data for November 25 and 26, 2025
+export function seedFakeScheduleData(): void {
+  const db = getDb();
+
+  // Check if we already have data for these dates
+  const existingCount = db.prepare(
+    'SELECT COUNT(*) as count FROM schedules WHERE date IN (?, ?)'
+  ).get('2025-11-25', '2025-11-26') as { count: number };
+
+  if (existingCount.count > 0) {
+    console.log('Fake schedule data already exists for Nov 25-26');
+    return;
+  }
+
+  // Get all students (IDs 1-7 based on seed data)
+  const students = getAllStudents();
+
+  // Activity IDs based on seed data:
+  // 1: Morning Circle (30min), 2: Reading (45min), 3: Math (45min), 
+  // 4: Art (60min), 5: Lunch (45min), 6: Recess (30min),
+  // 7: Science (45min), 8: Music (30min), 9: PE (45min),
+  // 10: Speech Therapy (30min), 11: Occupational Therapy (30min),
+  // 12: Social Skills (30min), 13: Quiet Time (15min), 14: Dismissal (15min)
+
+  const scheduleTemplate = [
+    { activity_id: 1, start_time: '08:30', end_time: '09:00' },  // Morning Circle
+    { activity_id: 2, start_time: '09:00', end_time: '09:45' },  // Reading
+    { activity_id: 3, start_time: '09:45', end_time: '10:30' },  // Math
+    { activity_id: 6, start_time: '10:30', end_time: '11:00' },  // Recess
+    { activity_id: 4, start_time: '11:00', end_time: '12:00' },  // Art
+    { activity_id: 5, start_time: '12:00', end_time: '12:45' },  // Lunch
+    { activity_id: 7, start_time: '12:45', end_time: '13:30' },  // Science
+    { activity_id: 8, start_time: '13:30', end_time: '14:00' },  // Music
+    { activity_id: 9, start_time: '14:00', end_time: '14:45' },  // PE
+    { activity_id: 13, start_time: '14:45', end_time: '15:00' }, // Quiet Time
+    { activity_id: 14, start_time: '15:00', end_time: '15:15' }, // Dismissal
+  ];
+
+  // Some students get therapy sessions
+  const therapySchedules: { [key: number]: Array<{ activity_id: number, start_time: string, end_time: string }> } = {
+    1: [{ activity_id: 10, start_time: '10:00', end_time: '10:30' }], // Landon - Speech Therapy
+    3: [{ activity_id: 11, start_time: '11:30', end_time: '12:00' }], // Amaira - Occupational Therapy
+    5: [{ activity_id: 12, start_time: '09:15', end_time: '09:45' }], // Ernie - Social Skills
+    7: [{ activity_id: 10, start_time: '13:00', end_time: '13:30' }], // Maria - Speech Therapy
+  };
+
+  const dates = ['2025-11-25', '2025-11-26'];
+  const schedulesToInsert: Omit<Schedule, 'id'>[] = [];
+
+  for (const date of dates) {
+    for (const student of students) {
+      // Add regular schedule
+      for (const slot of scheduleTemplate) {
+        schedulesToInsert.push({
+          student_id: student.id,
+          ta_id: null, // Not assigned yet
+          activity_id: slot.activity_id,
+          start_time: slot.start_time,
+          end_time: slot.end_time,
+          date: date,
+        });
+      }
+
+      // Add therapy sessions for specific students
+      if (therapySchedules[student.id]) {
+        for (const therapy of therapySchedules[student.id]) {
+          schedulesToInsert.push({
+            student_id: student.id,
+            ta_id: null,
+            activity_id: therapy.activity_id,
+            start_time: therapy.start_time,
+            end_time: therapy.end_time,
+            date: date,
+          });
+        }
+      }
+    }
+  }
+
+  // Bulk insert all schedules
+  const inserted = bulkCreateSchedules(schedulesToInsert);
+  console.log(`✅ Seeded ${inserted} schedule entries for November 25-26, 2025`);
 }
 

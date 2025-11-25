@@ -84,3 +84,7 @@ function getContrastColor(hexColor: string): string {
   return luminance > 0.5 ? '#1e293b' : '#ffffff';
 }
 
+
+
+
+

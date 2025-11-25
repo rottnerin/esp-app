@@ -3,7 +3,15 @@
 
 import GridView from '@/app/components/GridView';
 
-export default function GridPage() {
-  return <GridView />;
+export default function GridPage({
+  searchParams,
+}: {
+  searchParams: { date?: string };
+}) {
+  return <GridView initialDate={searchParams.date} />;
 }
+
+
+
+
 

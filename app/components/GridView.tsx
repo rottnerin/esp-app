@@ -4,6 +4,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, pointerWithin } from '@dnd-kit/core';
 import { Student, TeachingAssistant, ScheduleWithDetails, TimeSlot } from '@/lib/types';
 import { generateTimeSlots, getTodayDate, formatDateForDisplay, addDays } from '@/lib/time-utils';
@@ -12,22 +13,40 @@ import StudentColumn from './StudentColumn';
 import CurrentTimeLine from './CurrentTimeLine';
 import TAPanel from './TAPanel';
 import ViewSwitcher from './ViewSwitcher';
+import ConflictAlert from './ConflictAlert';
 
 interface GridViewProps {
   initialDate?: string;
 }
 
 export default function GridView({ initialDate }: GridViewProps) {
-  const [date, setDate] = useState(initialDate || getTodayDate());
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlDate = searchParams.get('date');
+
+  const [date, setDate] = useState(urlDate || initialDate || getTodayDate());
   const [students, setStudents] = useState<Student[]>([]);
   const [tas, setTAs] = useState<TeachingAssistant[]>([]);
   const [schedules, setSchedules] = useState<ScheduleWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeDragTA, setActiveDragTA] = useState<TeachingAssistant | null>(null);
+  const [conflictAlert, setConflictAlert] = useState<{
+    isOpen: boolean;
+    taName: string;
+    conflictStart: string;
+    conflictEnd: string;
+  }>({ isOpen: false, taName: '', conflictStart: '', conflictEnd: '' });
 
   const pixelsPerMinute = 2;
   const timeSlots: TimeSlot[] = generateTimeSlots();
+
+  // Sync with URL parameter changes
+  useEffect(() => {
+    if (urlDate && urlDate !== date) {
+      setDate(urlDate);
+    }
+  }, [urlDate]);
 
   useEffect(() => {
     fetchData();
@@ -67,12 +86,38 @@ export default function GridView({ initialDate }: GridViewProps) {
     return schedules.filter((s) => s.student_id === studentId);
   };
 
-  const handlePrevDay = () => setDate(addDays(date, -1));
-  const handleNextDay = () => setDate(addDays(date, 1));
-  const handleToday = () => setDate(getTodayDate());
+  const handlePrevDay = () => {
+    const newDate = addDays(date, -1);
+    router.push(`/grid?date=${newDate}`);
+  };
+
+  const handleNextDay = () => {
+    const newDate = addDays(date, 1);
+    router.push(`/grid?date=${newDate}`);
+  };
+
+  const handleToday = () => {
+    const newDate = getTodayDate();
+    router.push(`/grid?date=${newDate}`);
+  };
 
   const handleEditSchedule = (schedule: ScheduleWithDetails) => {
     console.log('Edit schedule:', schedule);
+  };
+
+  // Check if a TA has a time conflict with existing assignments
+  const hasTimeConflict = (taId: number, startTime: string, endTime: string, excludeScheduleId?: number): boolean => {
+    return schedules.some((s) => {
+      // Skip the schedule we're checking against (for updates)
+      if (excludeScheduleId && s.id === excludeScheduleId) return false;
+
+      // Only check schedules assigned to this TA
+      if (s.ta_id !== taId) return false;
+
+      // Check for time overlap
+      // Two time ranges overlap if: start1 < end2 AND start2 < end1
+      return startTime < s.end_time && s.start_time < endTime;
+    });
   };
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -94,6 +139,26 @@ export default function GridView({ initialDate }: GridViewProps) {
     if (activeData?.type === 'ta' && overData?.type === 'schedule') {
       const ta = activeData.ta as TeachingAssistant;
       const schedule = overData.schedule as ScheduleWithDetails;
+
+      // Check for time conflicts
+      if (hasTimeConflict(ta.id, schedule.start_time, schedule.end_time, schedule.id)) {
+        // Find the conflicting schedule to show details
+        const conflict = schedules.find((s) =>
+          s.ta_id === ta.id &&
+          s.id !== schedule.id &&
+          schedule.start_time < s.end_time &&
+          s.start_time < schedule.end_time
+        );
+
+        // Show custom conflict alert modal
+        setConflictAlert({
+          isOpen: true,
+          taName: ta.name,
+          conflictStart: conflict?.start_time || '',
+          conflictEnd: conflict?.end_time || '',
+        });
+        return;
+      }
 
       try {
         const response = await fetch(`/api/schedules/${schedule.id}`, {
@@ -190,7 +255,7 @@ export default function GridView({ initialDate }: GridViewProps) {
           <div className="flex-1 overflow-auto relative">
             <div className="flex min-w-max">
               <TimeColumn timeSlots={timeSlots} pixelsPerMinute={pixelsPerMinute} />
-              
+
               {students.map((student) => (
                 <StudentColumn
                   key={student.id}
@@ -202,7 +267,7 @@ export default function GridView({ initialDate }: GridViewProps) {
                 />
               ))}
             </div>
-            
+
             <CurrentTimeLine pixelsPerMinute={pixelsPerMinute} />
           </div>
 
@@ -226,6 +291,15 @@ export default function GridView({ initialDate }: GridViewProps) {
           </div>
         )}
       </DragOverlay>
+
+      {/* Conflict Alert Modal */}
+      <ConflictAlert
+        isOpen={conflictAlert.isOpen}
+        taName={conflictAlert.taName}
+        conflictStart={conflictAlert.conflictStart}
+        conflictEnd={conflictAlert.conflictEnd}
+        onClose={() => setConflictAlert({ isOpen: false, taName: '', conflictStart: '', conflictEnd: '' })}
+      />
     </DndContext>
   );
 }
